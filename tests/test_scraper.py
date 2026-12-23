@@ -7,7 +7,7 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from src.scraper import AlunosScraper  # noqa: E402
+from src.scraper import AlunosScraper, ColetaIncompleta  # noqa: E402
 
 
 def test_xlrd_ausente_diz_a_causa_e_como_instalar(monkeypatch):
@@ -80,3 +80,28 @@ def test_arquivo_ilegivel_mantem_o_erro_do_xlrd():
 
     assert "xlrd said" in str(excinfo.value)
     assert excinfo.value.__cause__ is not None
+
+
+class _FakeBrowser:
+    def __init__(self, url="https://suap.ifba.edu.br/admin/edu/aluno/"):
+        self.current_url = url
+
+    def get(self, url):
+        pass
+
+
+def test_modalidade_vazia_interrompe_a_coleta(monkeypatch):
+    """Um CSV sem o Doutorado não pode sair como coleta completa."""
+    respostas = iter([[{"nome": "a"}], [{"nome": "b"}], []])
+    monkeypatch.setattr("src.scraper.time.sleep", lambda _s: None)
+    monkeypatch.setattr(AlunosScraper, "_export_and_parse", lambda self: next(respostas))
+
+    with pytest.raises(ColetaIncompleta, match="Doutorado"):
+        AlunosScraper(_FakeBrowser()).scrape_all()
+
+
+def test_sessao_expirada_interrompe_a_coleta(monkeypatch):
+    monkeypatch.setattr("src.scraper.time.sleep", lambda _s: None)
+
+    with pytest.raises(ColetaIncompleta, match="session expired"):
+        AlunosScraper(_FakeBrowser("https://suap.ifba.edu.br/accounts/login/")).scrape_all()

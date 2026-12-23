@@ -14,6 +14,10 @@ from src.config import Config
 logger = logging.getLogger(__name__)
 
 
+class ColetaIncompleta(RuntimeError):
+    """Uma modalidade pedida não trouxe aluno nenhum."""
+
+
 class AlunosScraper:
     """Downloads aluno data from SUAP using the XLS export task system."""
 
@@ -55,12 +59,17 @@ class AlunosScraper:
 
             # Check if we need to re-authenticate
             if "login" in self.driver.current_url.lower():
-                logger.warning("Session expired, need to re-authenticate")
-                break
+                raise ColetaIncompleta(f"{modalidade_name}: the SUAP session expired")
 
             students = self._export_and_parse()
 
             logger.info(f"Exported {len(students)} students for {modalidade_name}")
+
+            # Sem isto, a falha de uma modalidade virava um CSV com as outras
+            # duas e código de saída 0. O Doutorado tem 3% dos alunos: a falta
+            # dele passa pelo piso de 90% do dashboard e some da aba em silêncio.
+            if not students:
+                raise ColetaIncompleta(f"{modalidade_name}: no students exported")
 
             for student in students:
                 student["modalidade"] = modalidade_name
