@@ -23,6 +23,10 @@ Em 18/10/2026: as duas alterações já foram resolvidas (ver Backlog) e existe
 `.github/workflows/ci.yml` com lint e testes, ainda não enviado ao GitHub. A
 coleta e a entrega ao dashboard continuam manuais.
 
+Em 25/12/2026: o CI está no GitHub e verde, e a coleta e a entrega são mensais e
+automáticas nesta máquina desde 19/10 (timer `coleta-suap` do `dashboard-prpgi`).
+Última coleta: 22/12/2026, com 5.334 registros.
+
 ---
 
 ## 🟢 Concluído
@@ -252,3 +256,7 @@ coleta e a entrega ao dashboard continuam manuais.
       sucesso". Os mesmos `time.sleep(3)` existem no `login.py`
       (`_navigate_to_login` e `_is_logged_in`). Testar com um driver falso,
       como em `tests/test_scraper.py`, e depois numa coleta real.
+      **25/12/2026:** o bloqueio caiu. A coleta mensal automática é a rodada de
+      conferência: as de 19/10 (4.969 registros) e 22/12 (5.334) funcionaram com
+      os `sleep` atuais. Falta fazer a troca, com o teste de driver falso, e
+      acompanhar a próxima coleta, por volta de 21/01/2027.
