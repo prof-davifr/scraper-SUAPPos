@@ -235,28 +235,13 @@ automáticas nesta máquina desde 19/10 (timer `coleta-suap` do `dashboard-prpgi
       `beautifulsoup4` e `lxml` também não são importados por nenhum módulo
       (`grep` em `main.py` e `src/*.py` não retorna nada). Só instalam peso e
       superfície de atualização.
-- [ ] **Substituir os `time.sleep` fixos por espera explícita.** O
-      `scrape_all()` dorme 5 s após cada `driver.get()` e o
-      `_wait_for_task_completion()` faz polling de 3 em 3 s até 120 s. Em rede
-      institucional lenta isso vira falha silenciosa (a página ainda não
-      carregou e o elemento de exportação não é encontrado); em rede rápida,
-      desperdício. Migrar para `WebDriverWait`, como o `login.py` já faz.
-      **Bloqueado em 18/10/2026: falta como verificar.** A troca é pequena,
-      mas só se comprova numa coleta de verdade (Chrome + rede do SUAP + login),
-      e nesta sessão não se abriu navegador nem se acessou o SUAP. A última
-      coleta boa (03/09, 4.770 registros) rodou com os `sleep` atuais, então
-      mexer sem uma rodada de conferência troca um risco conhecido por um
-      desconhecido. Plano para quando houver uma rodada acompanhada: no
-      `scrape_all()`, trocar o `time.sleep(5)` por
-      `WebDriverWait(driver, Config.TIMEOUT).until(...)` que aceite a URL de
-      login (sessão expirada) ou a presença de `a[href*='export_to_xls']`; no
-      `_wait_for_task_completion()`, `WebDriverWait(driver, 120,
-      poll_frequency=1)` com uma condição que extraia o id de `/process2/<id>/`
-      da URL e devolva o id quando o `body` tiver "Arquivo gerado com
-      sucesso". Os mesmos `time.sleep(3)` existem no `login.py`
-      (`_navigate_to_login` e `_is_logged_in`). Testar com um driver falso,
-      como em `tests/test_scraper.py`, e depois numa coleta real.
-      **25/12/2026:** o bloqueio caiu. A coleta mensal automática é a rodada de
-      conferência: as de 19/10 (4.969 registros) e 22/12 (5.334) funcionaram com
-      os `sleep` atuais. Falta fazer a troca, com o teste de driver falso, e
-      acompanhar a próxima coleta, por volta de 21/01/2027.
+- [x] **Substituir os `time.sleep` fixos por espera explícita.** **Feito em
+      28/12/2026.** A lista espera o link de exportação (ou a página de login) por
+      até `TIMEOUT` segundos, e a tarefa é consultada a cada 1 s, por até 120 s. O
+      login espera o navegador sair da página de login. Lista que não carrega
+      interrompe a coleta com o nome da modalidade. Conferido com driver falso
+      (7 testes novos) e no Chrome contra um servidor local com respostas de 4 a
+      7 s, em que os tempos fixos antigos falhariam.
+- [ ] **Acompanhar a primeira coleta real com as esperas novas**, por volta de
+      21/01/2027 (`journalctl --user -u coleta-suap`). Se falhar, o dashboard fica
+      com os dados de 22/12, e a rodada tenta de novo no dia seguinte.

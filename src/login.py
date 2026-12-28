@@ -62,8 +62,8 @@ class SuapLogin:
     def _navigate_to_login(self):
         """Navigate to the SUAP login page."""
         logger.info(f"Navigating to {Config.SUAP_LOGIN_URL}")
+        # _fill_credentials waits for the fields, so nothing to wait for here
         self.driver.get(Config.SUAP_LOGIN_URL)
-        time.sleep(3)  # Wait for page to fully render
 
     def _fill_credentials(self):
         """Fill username and password fields."""
@@ -109,15 +109,18 @@ class SuapLogin:
             logger.debug("Form submitted via JavaScript click")
 
     def _is_logged_in(self) -> bool:
-        """Check if login was successful."""
-        time.sleep(3)  # Wait for redirect
-
-        current_url = self.driver.current_url
-        logger.debug(f"Current URL after login: {current_url}")
-
-        # If still on login page, login failed
-        if "login" in current_url.lower():
+        """Check if login was successful: the browser leaves the login page."""
+        # Only the address decides here. An error text in the HTML of the login
+        # page is not trusted, because it can be there before any attempt.
+        try:
+            WebDriverWait(self.driver, self.timeout).until(
+                lambda driver: "login" not in driver.current_url.lower()
+            )
+        except TimeoutException:
+            logger.warning(f"Still on the login page after {self.timeout}s")
             return False
+
+        logger.debug(f"Current URL after login: {self.driver.current_url}")
 
         # Check for common error messages
         error_indicators = [
@@ -127,8 +130,4 @@ class SuapLogin:
             "authentication-error",
         ]
         page_source = self.driver.page_source.lower()
-        for error in error_indicators:
-            if error.lower() in page_source:
-                return False
-
-        return True
+        return not any(error.lower() in page_source for error in error_indicators)

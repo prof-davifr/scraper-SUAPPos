@@ -13,6 +13,9 @@ from src.config import Config
 
 logger = logging.getLogger(__name__)
 
+EXPORT_LINK = "a[href*='export_to_xls']"
+TASK_TIMEOUT = 120  # seconds
+
 
 class ColetaIncompleta(RuntimeError):
     """Uma modalidade pedida não trouxe aluno nenhum."""
@@ -55,10 +58,9 @@ class AlunosScraper:
             url = Config.get_alunos_url_filtered(modalidade_id)
 
             self.driver.get(url)
-            time.sleep(5)
 
             # Check if we need to re-authenticate
-            if "login" in self.driver.current_url.lower():
+            if self._wait_for_list(modalidade_name) == "login":
                 raise ColetaIncompleta(f"{modalidade_name}: the SUAP session expired")
 
             students = self._export_and_parse()
@@ -89,6 +91,27 @@ class AlunosScraper:
             return "Especialização"
         return f"Modalidade {modalidade_id}"
 
+    def _wait_for_list(self, modalidade_name: str) -> str:
+        """
+        Waits until the student list can be exported, or the login page shows up.
+        Returns "list" or "login"; a page that is neither stops the run.
+        """
+        from selenium.common.exceptions import TimeoutException
+        from selenium.webdriver.common.by import By
+        from selenium.webdriver.support.ui import WebDriverWait
+
+        def ready(driver):
+            if "login" in driver.current_url.lower():
+                return "login"
+            return "list" if driver.find_elements(By.CSS_SELECTOR, EXPORT_LINK) else False
+
+        try:
+            return WebDriverWait(self.driver, self.timeout).until(ready)
+        except TimeoutException as e:
+            raise ColetaIncompleta(
+                f"{modalidade_name}: no export link on the page after {self.timeout}s"
+            ) from e
+
     def _export_and_parse(self) -> list[dict]:
         """Triggers the XLS export via Selenium, follows the task, and downloads the file."""
         try:
@@ -100,7 +123,7 @@ class AlunosScraper:
             # Click the export link to trigger the task. In headless mode the
             # fixed <header> covers the link (same as the login button), so the
             # native click is intercepted; fall back to a JavaScript click.
-            export_link = self.driver.find_element(By.CSS_SELECTOR, "a[href*='export_to_xls']")
+            export_link = self.driver.find_element(By.CSS_SELECTOR, EXPORT_LINK)
             try:
                 export_link.click()
             except ElementClickInterceptedException:
@@ -212,37 +235,43 @@ class AlunosScraper:
         Waits for the export task to complete by polling the task page.
         Returns the task ID when complete, or None on failure.
         """
+        from selenium.common.exceptions import (
+            NoSuchElementException,
+            StaleElementReferenceException,
+            TimeoutException,
+        )
         from selenium.webdriver.common.by import By
+        from selenium.webdriver.support.ui import WebDriverWait
 
-        max_wait = 120  # seconds
-        start = time.time()
-
-        while time.time() - start < max_wait:
-            time.sleep(3)
-
-            # Extract task ID from URL: /djtools/process2/<task_id>/
-            current_url = self.driver.current_url
-            match = re.search(r"/process2/(\d+)/", current_url)
+        def finished_task(driver):
+            # The task ID is in the URL: /djtools/process2/<task_id>/
+            match = re.search(r"/process2/(\d+)/", driver.current_url)
             if not match:
-                continue
-
-            task_id = match.group(1)
-
-            # Check if task is complete
-            body_text = self.driver.find_element(By.TAG_NAME, "body").text
+                return False
+            body_text = driver.find_element(By.TAG_NAME, "body").text
             if "Arquivo gerado com sucesso" in body_text:
-                logger.info(f"Task {task_id} completed")
-                return task_id
-
+                return match.group(1)
             if "processada" in body_text.lower() or "aguarde" in body_text.lower():
-                logger.debug(f"Task {task_id} still processing... ({int(time.time()-start)}s)")
-                continue
-
+                return False
             # Check page source for completion via JS (100%)
-            source = self.driver.page_source
+            source = driver.page_source
             if "100" in source and "Arquivo gerado" in source:
-                logger.info(f"Task {task_id} completed (detected via source)")
-                return task_id
+                return match.group(1)
+            return False
 
-        logger.error(f"Task timed out after {max_wait}s")
-        return None
+        # An element read while the page changes can vanish between two calls;
+        # that is a reason to look again, not to stop.
+        wait = WebDriverWait(
+            self.driver,
+            TASK_TIMEOUT,
+            poll_frequency=1,
+            ignored_exceptions=(NoSuchElementException, StaleElementReferenceException),
+        )
+        try:
+            task_id = wait.until(finished_task)
+        except TimeoutException:
+            logger.error(f"Task timed out after {TASK_TIMEOUT}s")
+            return None
+
+        logger.info(f"Task {task_id} completed")
+        return task_id
